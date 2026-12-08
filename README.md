@@ -17,4 +17,4 @@ The server is mainly used for caching to prevent a high number of request calls 
 
 ## 2.0.0 (2026-12-07)
 
-* Sync the Plyr player with the native chat replay
+* Sync the Plyr player with the native chat replay ([f77920c](https://github.com/n-vh/twitch-subonly-vod-bypass/commit/f77920c))
