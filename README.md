@@ -18,7 +18,8 @@ The server is mainly used for caching to prevent a high number of request calls 
 ## 2.0.1 (2026-12-08)
 
 * Use Twitch colors for the Plyr player ([ed3cf43](https://github.com/n-vh/twitch-subonly-vod-bypass/commit/ed3cf43))
-* Add theater mode button to the Plyr player
+* Add theater mode button to the Plyr player ([f89903c](https://github.com/n-vh/twitch-subonly-vod-bypass/commit/f89903c))
+* Add rewind button to the Plyr player
 
 ## 2.0.0 (2026-12-07)
 

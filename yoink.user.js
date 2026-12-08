@@ -64,6 +64,7 @@ class Yoink {
     this.hls.once(Hls.Events.MANIFEST_LOADED, (event, manifest) => {
       this.plyr = new Plyr(this.video, {
         controls: [
+          'rewind',
           'play',
           'mute',
           'volume',
