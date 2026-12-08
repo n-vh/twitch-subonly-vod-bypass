@@ -83,6 +83,8 @@ class Yoink {
         },
       });
 
+      this.addTheaterButton();
+
       let resumed = false;
 
       this.plyr.on('timeupdate', () => {
@@ -106,6 +108,29 @@ class Yoink {
 
       this.setPreviews();
     });
+  }
+
+  addTheaterButton() {
+    const controls = this.plyr.elements.controls;
+    const fullscreen = controls?.querySelector('[data-plyr="fullscreen"]');
+
+    if (!fullscreen) {
+      return;
+    }
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'plyr__controls__item plyr__control';
+    button.setAttribute('aria-label', 'Theater mode');
+    button.innerHTML = `
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" focusable="false" aria-hidden="true" role="presentation">
+        <path fill-rule="evenodd" d="M2 5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5Zm14 0h4v14h-4V5Zm-2 0H4v14h10V5Z" clip-rule="evenodd"></path>
+      </svg>
+    `;
+
+    button.addEventListener('click', () => toggleTheater());
+
+    fullscreen.before(button);
   }
 
   async setPreviews() {
@@ -192,6 +217,20 @@ function findProps(element, predicate, maxDepth = 150) {
       return props;
     }
   }
+}
+
+// Twitch toggles theater mode with its own button or with the Alt+T hotkey
+function toggleTheater() {
+  const button = document.querySelector('[data-a-target="player-theatre-mode-button"]');
+
+  if (button) {
+    button.click();
+    return;
+  }
+
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 't', code: 'KeyT', keyCode: 84, altKey: true, bubbles: true })
+  );
 }
 
 function injectStyles() {
