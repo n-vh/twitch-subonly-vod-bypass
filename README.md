@@ -1,12 +1,20 @@
 # twitch subonly vod bypass
 
-### Content
-This repo contains [the userscript](https://github.com/n-vh/twitch-subonly-vod-bypass/blob/master/yoink.user.js) and the server part that runs on a Cloudflare Worker.
-
-To use this script, you'll need a manager like [Violentmonkey](https://violentmonkey.github.io/) to inject the adequate JavaScript. 
-You can also host the wrangler worker on your own Cloudflare if you'd like to.
-
 ### Summary
-The userscript lets you bypass the subonly VODs on Twitch. It replaces the default Twitch player by a Plyr player to be able to load the video. It will not load the Twitch chat replay as it would require more than a simple userscript to implement.
+The userscript lets you bypass the subonly VODs on Twitch. It loads the playlist served by the worker into a Plyr player and feeds its playback time to Twitch's native chat replay, so the chat follows the video.
+
+The chat sync hooks into Twitch's player through React internals, so a Twitch deploy can break it. If that happens the video keeps playing, only the chat stops following it.
 
 The server is mainly used for caching to prevent a high number of request calls to a Twitch API.
+
+### How to install
+1. Install a userscript manager such as [Violentmonkey](https://violentmonkey.github.io/)
+2. Open the [raw script](https://github.com/n-vh/twitch-subonly-vod-bypass/raw/master/yoink.user.js), your userscript manager detects it and opens its install page
+3. Confirm the installation
+4. Open a subonly VOD on twitch.tv, it plays with the chat replay
+
+# Changelog
+
+## 2.0.0 (2026-12-07)
+
+* Sync the Plyr player with the native chat replay

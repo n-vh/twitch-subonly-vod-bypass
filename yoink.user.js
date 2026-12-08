@@ -1,8 +1,11 @@
 // ==UserScript==
 // @name        VOD Yoink
-// @version     1.2.2
+// @version     2.0.0
 // @description Yoink sub-only VODs
 // @match       https://www.twitch.tv/*
+// @icon        https://i.imgur.com/AM4CegO.png
+// @homepageURL https://github.com/n-vh/twitch-subonly-vod-bypass
+// @grant       none
 // @require     https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.1.5/hls.min.js
 // @require     https://cdnjs.cloudflare.com/ajax/libs/plyr/3.7.2/plyr.min.js
 // @updateURL   https://gist.github.com/n-vh/ebe67c27dc1f21a3125ef7f166944a1d/raw
@@ -14,27 +17,52 @@
 const LOCALSTORAGE_KEY = 'yoink:current';
 const PATHNAME_REGEX = /\/([A-Z]+)\/([0-9]+)/i;
 const WORKER_HOST = 'https://vod.yoink.workers.dev';
+const GATE_SELECTOR = '.content-overlay-gate__content, [data-a-target="player-overlay-content-gate"]';
 
-class Yoink extends Hls {
-  async inject(videoId) {
+/**
+ * Plyr player on top of the sub-only VOD page
+ *
+ * The native chat replay is fed with the Plyr time through the Twitch player instance
+ */
+class Yoink {
+  constructor(videoId) {
     this.videoId = videoId;
+    this.stopped = false;
+    this.chatPatch = null;
+  }
 
+  async start() {
     const container = document.querySelector('.video-player__container');
-    const video = container.appendChild(document.createElement('video'));
 
-    this.hideSubOnlyOverlay();
-
-    const source = await this.request('playlist');
-
-    if (!source) {
+    if (!container) {
       return;
     }
 
-    this.loadSource(source);
-    this.attachMedia(video);
+    injectStyles();
 
-    this.once(Hls.Events.MANIFEST_LOADED, (event, manifest) => {
-      this.plyr = new Plyr(video, {
+    this.overlay = document.querySelector('.video-ref');
+    this.overlay?.classList.add('yoink-hidden');
+
+    this.video = container.appendChild(document.createElement('video'));
+
+    const source = await request('playlist', this.videoId);
+
+    if (this.stopped || !source) {
+      return;
+    }
+
+    this.hls = new Hls({
+      maxMaxBufferLength: 30,
+      xhrSetup: (xhr, url) => {
+        xhr.open('GET', url.replace('unmuted', 'muted'), true);
+      },
+    });
+
+    this.hls.loadSource(source);
+    this.hls.attachMedia(this.video);
+
+    this.hls.once(Hls.Events.MANIFEST_LOADED, (event, manifest) => {
+      this.plyr = new Plyr(this.video, {
         controls: [
           'play',
           'mute',
@@ -50,20 +78,29 @@ class Yoink extends Hls {
           options: manifest.levels.map((level) => level.height),
           forced: true,
           onChange: (quality) => {
-            this.currentLevel = this.levels.map((x) => x.height).indexOf(quality);
+            this.hls.currentLevel = this.hls.levels.map((x) => x.height).indexOf(quality);
           },
         },
       });
 
-      this.plyr.on('timeupdate', () => {
-        const currentTime = this.getCurrentTime();
+      let resumed = false;
 
-        if (currentTime && Math.floor(video.currentTime) === 0) {
-          video.currentTime = currentTime;
+      this.plyr.on('timeupdate', () => {
+        const savedTime = loadTime(this.videoId);
+
+        if (!resumed) {
+          resumed = true;
+
+          if (savedTime && Math.floor(this.video.currentTime) === 0) {
+            this.video.currentTime = savedTime;
+          }
         }
 
-        this.setCurrentTime(video.currentTime);
+        saveTime(this.videoId, Math.round(this.video.currentTime));
+        this.syncChat();
       });
+
+      this.plyr.on('seeked', () => this.syncChat());
 
       this.plyr.play();
 
@@ -71,67 +108,123 @@ class Yoink extends Hls {
     });
   }
 
-  reset() {
-    const overlay = document.querySelector('.video-ref');
-    overlay?.classList.remove('yoink-hidden');
-
-    this.detachMedia();
-    this.plyr?.destroy();
-    this.videoId = null;
-  }
-
-  hideSubOnlyOverlay() {
-    const overlay = document.querySelector('.video-ref');
-    overlay?.classList.add('yoink-hidden');
-  }
-
-  getCurrentTime() {
-    const data = localStorage.getItem(LOCALSTORAGE_KEY);
-
-    if (data) {
-      const object = JSON.parse(data);
-      return object[this.videoId];
-    }
-  }
-
-  setCurrentTime(time) {
-    const data = localStorage.getItem(LOCALSTORAGE_KEY);
-    const parsed = data ? JSON.parse(data) : {};
-
-    const stringified = JSON.stringify({
-      ...parsed,
-      [this.videoId]: Math.round(time),
-    });
-
-    localStorage.setItem(LOCALSTORAGE_KEY, stringified);
-  }
-
   async setPreviews() {
-    const source = await this.request('previews');
+    const source = await request('previews', this.videoId);
 
-    if (source) {
-      this.plyr.setPreviewThumbnails({
-        enabled: true,
-        src: source,
-      });
+    if (source && !this.stopped) {
+      this.plyr.setPreviewThumbnails({ enabled: true, src: source });
     }
   }
 
-  async request(route) {
+  syncChat() {
     try {
-      const response = await fetch(`${WORKER_HOST}/${route}/${this.videoId}`);
+      if (!this.chatPatch) {
+        const container = document.querySelector('.video-player__container');
 
-      if (response.ok) {
-        const data = await response.text();
+        const mediaPlayer = findProps(container, (p) => p.mediaPlayerInstance?.playerInstance?.core)
+          ?.mediaPlayerInstance;
 
-        if (data) {
-          const blob = new Blob([data]);
-          return URL.createObjectURL(blob);
+        if (!mediaPlayer) {
+          return;
         }
+
+        const restores = [mediaPlayer, mediaPlayer.playerInstance].map((target) => {
+          const hadOwn = Object.prototype.hasOwnProperty.call(target, 'getPosition');
+          const original = target.getPosition;
+
+          target.getPosition = () => this.video.currentTime;
+
+          return () => {
+            if (hadOwn) {
+              target.getPosition = original;
+            } else {
+              delete target.getPosition;
+            }
+          };
+        });
+
+        this.chatPatch = {
+          emitter: mediaPlayer.playerInstance.core.emitter?.emitter,
+          restore: () => restores.forEach((restore) => restore()),
+        };
       }
+
+      this.chatPatch.emitter?.emit('PlayerTimeUpdate', this.video.currentTime);
     } catch (e) {
       console.error(e);
     }
+  }
+
+  stop() {
+    this.stopped = true;
+
+    this.chatPatch?.restore();
+    this.chatPatch = null;
+
+    this.plyr?.destroy();
+    this.hls?.destroy();
+    this.video?.remove();
+    this.overlay?.classList.remove('yoink-hidden');
+  }
+}
+
+
+function loadTime(videoId) {
+  const data = localStorage.getItem(LOCALSTORAGE_KEY);
+  return data ? JSON.parse(data)[videoId] : undefined;
+}
+
+function saveTime(videoId, time) {
+  const data = localStorage.getItem(LOCALSTORAGE_KEY);
+  const parsed = data ? JSON.parse(data) : {};
+
+  localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify({ ...parsed, [videoId]: time }));
+}
+
+function findProps(element, predicate, maxDepth = 150) {
+  const key = element && Object.keys(element).find((k) => k.startsWith('__reactFiber$'));
+  let fiber = key && element[key];
+
+  for (let depth = 0; fiber && depth < maxDepth; depth++, fiber = fiber.return) {
+    const props = fiber.memoizedProps;
+
+    if (props && predicate(props)) {
+      return props;
+    }
+  }
+}
+
+function injectStyles() {
+  if (document.getElementById('yoink-styles')) {
+    return;
+  }
+
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = 'https://cdnjs.cloudflare.com/ajax/libs/plyr/3.6.2/plyr.css';
+  document.head.appendChild(link);
+
+  const style = document.createElement('style');
+  style.id = 'yoink-styles';
+  style.textContent = `
+    .yoink-hidden { display: none !important; }
+  `;
+  document.head.appendChild(style);
+}
+
+async function request(route, videoId) {
+  try {
+    const response = await fetch(`${WORKER_HOST}/${route}/${videoId}`);
+
+    if (response.ok) {
+      const data = await response.text();
+
+      if (data) {
+        return URL.createObjectURL(new Blob([data]));
+      }
+    }
+  } catch (e) {
+    console.error(e);
   }
 }
 
@@ -162,46 +255,24 @@ function onNavigate(callback) {
 }
 
 (() => {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = 'https://cdnjs.cloudflare.com/ajax/libs/plyr/3.6.2/plyr.css';
-  document.head.appendChild(link);
-
-  const style = document.createElement('style');
-  style.type = 'text/css';
-  style.innerHTML = `.yoink-hidden { display: none; }`;
-
-  document.head.appendChild(style);
-
-  const yoink = new Yoink({
-    maxMaxBufferLength: 30,
-    xhrSetup: (xhr, url) => {
-      xhr.open('GET', url.replace('unmuted', 'muted'), true);
-    },
-  });
-
+  let yoink;
   let observer;
 
   onNavigate((url) => {
     observer?.disconnect();
-    yoink.reset();
+    yoink?.stop();
+    yoink = null;
+
+    const [, directory, videoId] = url.pathname.match(PATHNAME_REGEX) || [];
+
+    if (directory !== 'videos' || !videoId) {
+      return;
+    }
 
     observer = DOMObserver(() => {
-      const hasPlayer = !!document.querySelector('.video-player__container');
-      const [match, directory, videoId] = url.pathname.match(PATHNAME_REGEX) || [];
-
-      if (hasPlayer && directory === 'videos') {
-        const isSubOnly = document.querySelector('.content-overlay-gate__content');
-
-        if (!!!isSubOnly) {
-          return yoink.reset();
-        }
-
-        const isInjected = !!yoink.videoId;
-
-        if (videoId && !isInjected) {
-          yoink.inject(videoId);
-        }
+      if (!yoink && document.querySelector(GATE_SELECTOR)) {
+        yoink = new Yoink(videoId);
+        yoink.start();
       }
     });
   });
