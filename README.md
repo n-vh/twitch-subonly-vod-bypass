@@ -1,7 +1,7 @@
 # twitch subonly vod bypass
 
 ### Summary
-The userscript lets you bypass the subonly VODs on Twitch. It loads the playlist served by the worker into a Plyr player and feeds its playback time to Twitch's native chat replay, so the chat follows the video.
+The userscript lets you bypass the subonly VODs on Twitch. It loads the playlist served by the worker into a Plyr player styled with Twitch's colors and feeds its playback time to Twitch's native chat replay, so the chat follows the video.
 
 The chat sync hooks into Twitch's player through React internals, so a Twitch deploy can break it. If that happens the video keeps playing, only the chat stops following it.
 
@@ -14,6 +14,10 @@ The server is mainly used for caching to prevent a high number of request calls 
 4. Open a subonly VOD on twitch.tv, it plays with the chat replay
 
 # Changelog
+
+## 2.0.1 (2026-12-08)
+
+* Use Twitch colors for the Plyr player
 
 ## 2.0.0 (2026-12-07)
 

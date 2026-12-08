@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name        VOD Yoink
-// @version     2.0.0
+// @version     2.0.1
 // @description Yoink sub-only VODs
 // @match       https://www.twitch.tv/*
 // @icon        https://i.imgur.com/AM4CegO.png
@@ -208,6 +208,7 @@ function injectStyles() {
   style.id = 'yoink-styles';
   style.textContent = `
     .yoink-hidden { display: none !important; }
+    .plyr { --plyr-color-main: #9147ff; }
   `;
   document.head.appendChild(style);
 }
