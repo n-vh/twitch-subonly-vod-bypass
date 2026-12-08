@@ -7,6 +7,9 @@ The chat sync hooks into Twitch's player through React internals, so a Twitch de
 
 The server is mainly used for caching to prevent a high number of request calls to a Twitch API.
 
+<img width="1152" height="598" alt="screenshot" src="https://github.com/user-attachments/assets/df3a49af-d4b9-49e0-acbb-65be5a2ca28c" />
+
+
 ### How to install
 1. Install a userscript manager such as [Violentmonkey](https://violentmonkey.github.io/)
 2. Open the [raw script](https://github.com/n-vh/twitch-subonly-vod-bypass/raw/master/yoink.user.js), your userscript manager detects it and opens its install page
